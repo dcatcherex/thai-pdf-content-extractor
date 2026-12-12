@@ -1,0 +1,1 @@
+python batch_extractor.py elder_manual.pdf --pages 12-14 --provider gemini --out ./out_gemini --page-offset 9 --no-wait

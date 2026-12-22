@@ -25,7 +25,7 @@ Optional run-wide knobs (set by the CLI flags in extractor.py / compare.py):
                             prices, ~50% off; slower, may return 429/503).
 """
 from __future__ import annotations
-import os
+import os, threading
 
 from models import DEFAULT_MODELS, PRICING  # edit models and prices in models.py
 
@@ -71,6 +71,24 @@ def gemini_thinking_config(model: str, effort: str | None) -> dict | None:
             return {"thinking_level": "low"}
         return {"thinking_level": "minimal"}
     return None                                   # other models: defaults
+
+
+_last = threading.local()
+
+
+def token_counts(usage, in_name: str, *out_names: str) -> tuple[int, int]:
+    """(input, output) token counts from an SDK usage object; 0 if missing."""
+    def num(name):
+        v = getattr(usage, name, 0)
+        return v if isinstance(v, int) else 0
+    return num(in_name), sum(num(n) for n in out_names)
+
+
+def last_usage() -> tuple[int, int] | None:
+    """Tokens billed for the latest call made on this thread, then forgotten."""
+    u = getattr(_last, "usage", None)
+    _last.usage = None
+    return u
 
 
 class TruncatedOutput(Exception):
@@ -122,6 +140,8 @@ def call_anthropic(img_b64: str, prompt: str, max_tokens: int,
             {"type": "text", "text": prompt},
         ]}],
     )
+    _last.usage = token_counts(getattr(msg, "usage", None),
+                               "input_tokens", "output_tokens")
     text = "".join(b.text for b in msg.content if b.type == "text")
     return check_output(text, msg.stop_reason == "max_tokens")
 
@@ -156,6 +176,8 @@ def call_openai(img_b64: str, prompt: str, max_tokens: int,
             resp = client.chat.completions.create(max_tokens=max_tokens, **kwargs)
         else:
             raise
+    _last.usage = token_counts(getattr(resp, "usage", None),
+                               "prompt_tokens", "completion_tokens")
     text = resp.choices[0].message.content or ""
     truncated = resp.choices[0].finish_reason == "length"
     return check_output(text, truncated)
@@ -200,6 +222,9 @@ def call_gemini(img_b64: str, prompt: str, max_tokens: int,
         ],
         config=cfg,
     )
+    _last.usage = token_counts(getattr(resp, "usage_metadata", None),
+                               "prompt_token_count", "candidates_token_count",
+                               "thoughts_token_count")
     text = resp.text or ""
     truncated = False
     candidates = getattr(resp, "candidates", None)

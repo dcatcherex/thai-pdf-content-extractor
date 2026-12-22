@@ -82,16 +82,51 @@ def render_page_png_b64(doc, page_no, dpi):
     return render_page_b64(doc, page_no, dpi)
 
 
-def save_figures(doc, page_no, fig_dir: Path):
-    """Extract embedded images on a page to disk; return saved paths."""
-    saved = []
-    page = doc[page_no]
-    for idx, img in enumerate(page.get_images(full=True)):
+def figure_order(page):
+    """[(xref, rect | None)] for a page's embedded images in reading order:
+    top to bottom, then left to right within a row. PDFs may store images in
+    any order, but figure files are matched to [FIGURE n] by number."""
+    seen, placed, unplaced = {}, [], []
+    for img in page.get_images(full=True):
         xref = img[0]
+        k = seen.get(xref, 0)          # same image used twice on one page
+        seen[xref] = k + 1
+        try:
+            rects = page.get_image_rects(xref)
+        except Exception:
+            rects = []
+        if k < len(rects):
+            placed.append((xref, rects[k]))
+        else:
+            unplaced.append((xref, None))
+    placed.sort(key=lambda f: (f[1].y0, f[1].x0))
+    rows = []
+    for fig in placed:
+        r = fig[1]
+        first = rows[-1][0][1] if rows else None
+        # same row when it overlaps the row's first image by half its height
+        if first and min(r.y1, first.y1) - r.y0 > 0.5 * min(r.height, first.height):
+            rows[-1].append(fig)
+        else:
+            rows.append([fig])
+    return [f for row in rows for f in sorted(row, key=lambda f: f[1].x0)] + unplaced
+
+
+def save_figures(doc, page_no, fig_dir: Path):
+    """Save a page's embedded images as pageNNNN_figK in reading order; return
+    the paths. Formats other than PNG/JPEG are converted to PNG."""
+    saved = []
+    for idx, (xref, _) in enumerate(figure_order(doc[page_no])):
         try:
             base = doc.extract_image(xref)
-            out = fig_dir / f"page{page_no:04d}_fig{idx+1}.{base['ext']}"
-            out.write_bytes(base["image"])
+            ext, data = base["ext"], base["image"]
+            if ext not in ("png", "jpg", "jpeg"):
+                pix = fitz.Pixmap(doc, xref)
+                if pix.colorspace is None or pix.colorspace.n > 3:
+                    pix = fitz.Pixmap(fitz.csRGB, pix)
+                ext, data = "png", pix.tobytes("png")
+            out = fig_dir / f"page{page_no:04d}_fig{idx+1}.{ext}"
+            out.write_bytes(data)
             saved.append(out)
         except Exception:
             continue
@@ -235,9 +270,15 @@ def assemble_from_pages(pages: dict, out_dir: Path, n_pages: int, doc_meta=None)
         else:
             not_extracted += 1
 
-        structured.append({"pdf_index": page_no, "printed_page": pp,
-                           "markdown": md if extracted else None,
-                           "n_figures": n_figs, "extracted": extracted})
+        entry = {"pdf_index": page_no, "printed_page": pp,
+                 "markdown": md if extracted else None,
+                 "n_figures": n_figs, "extracted": extracted}
+        # optional per-page extras (set by mixed_extractor.py)
+        for key in ("quality_flags", "extractor", "model",
+                    "transcription_provenance"):
+            if (rec or {}).get(key) is not None:
+                entry[key] = rec[key]
+        structured.append(entry)
 
     (out_dir / "document.md").write_text("".join(md_parts), encoding="utf-8")
     with (out_dir / "chunks.jsonl").open("w", encoding="utf-8") as f:

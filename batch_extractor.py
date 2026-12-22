@@ -69,6 +69,8 @@ def cid_to_page(custom_id: str) -> int:
 
 
 EFFORT = None  # set from --effort; None = model default
+PROMPTS = {}   # page_no -> prompt, when a page needs its own (mixed_extractor)
+USAGE = {}     # page_no -> (input tokens, output tokens), from collect_results
 
 
 def _build_request(pno, img_b64, model):
@@ -85,7 +87,7 @@ def _build_request(pno, img_b64, model):
             "messages": [{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64",
                  "media_type": providers.media_type_of(img_b64), "data": img_b64}},
-                {"type": "text", "text": common.PROMPT},
+                {"type": "text", "text": PROMPTS.get(pno, common.PROMPT)},
             ]}],
         },
     }
@@ -172,6 +174,8 @@ def collect_results(client, batch_ids, doc, fig_dir):
             rtype = result.result.type
             if rtype == "succeeded":
                 message = result.result.message
+                USAGE[pno] = providers.token_counts(
+                    getattr(message, "usage", None), "input_tokens", "output_tokens")
                 if getattr(message, "stop_reason", None) == "max_tokens":
                     truncated.append(pno)
                     continue

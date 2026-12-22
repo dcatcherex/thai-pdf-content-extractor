@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-22 (c): Mixed mode
+- **New `mixed_extractor.py`:** PDF text for clean pages, vision for pages with tables, pictures, columns, formulas or
+  damaged text. Free unless `--run` is given. Differences between the two versions become review flags.
+- **New `check_import.py`:** runs the exam app's own validator on an export and checks pictures against descriptions.
+- **Figure files are now numbered in reading order** in every mode, and formats other than PNG/JPEG are saved as PNG.
+- `document.json` pages can carry `quality_flags`, `extractor`, `model` and `transcription_provenance`.
+- Tests: 81.
+
 ## 2026-12-22 (b): Model update
 Checked against the providers' pages on 2026-12-22.
 - Standard preset and Anthropic default: `claude-sonnet-5` → `claude-sonnet-5-6`. Best preset: `claude-opus-5-5` →

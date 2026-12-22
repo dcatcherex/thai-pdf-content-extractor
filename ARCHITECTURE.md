@@ -22,7 +22,7 @@ The source documents are Thai PDFs whose **text layer is corrupted**: font/cmap 
 | Vision quality varies by model | Need a provider comparison harness |
 | Vision output is free text | Need prompt discipline + structured assembly |
 
-Do **not** "optimize" this by reintroducing text-layer extraction as the primary path. It was tested and it fails on this document class.
+Do **not** "optimize" this by trusting the text layer of these documents. It was tested and it fails on this document class. Other PDFs do have a clean text layer: `mixed_extractor.py` (§4) uses it, but only on pages that pass every check in `text_layer.py`.
 
 ---
 
@@ -56,6 +56,12 @@ openai_batch.py     OpenAI Batch API: JSONL files split at 180 MB (limit 200 MB 
                     file → output + error files matched by custom_id.
                     Async submit (split across multiple batches if needed) →
                     poll → retrieve. batch.json checkpointing after each batch.
+
+mixed_extractor.py  Mixed mode. Routes each page to the PDF text or to vision,
+                    compares both where they exist, exports review flags.
+text_layer.py       Reads and repairs the PDF's own text; decides the route.
+page_compare.py     PDF text vs vision: numbers, units, reversing words, lines.
+check_import.py/.ts Runs the exam app's real import validator (read-only).
 
 compare.py          Quality harness. Same pages through N providers,
                     emits HTML/MD/JSON report.
@@ -302,6 +308,33 @@ Same shape as Gemini, with two differences:
    marks all its pages as errored. Requests use the same body as `call_openai`
    (`max_completion_tokens`, plus `reasoning_effort` only when `--effort` is given).
 
+### Mixed mode (`mixed_extractor.py`)
+
+```
+Book(doc): find running headers/footers, page design shapes, body type size
+   ↓ per page
+text route    enough text, not garbled, no picture/table/columns/formula/drawing
+vision route  everything else
+   ↓ --run (paid; without it only the plan and text pages are produced)
+vision answers → out/vision/page_NNNN.json   ← saved one by one, never bought twice
+   ↓
+both versions exist → page_compare.compare() → quality_flags + review.md
+   ↓
+common.assemble_from_pages()
+```
+
+- **Who wins:** the PDF text on the text route, vision on the vision route. Differences are flagged, never merged.
+- **Garble check:** counts letters Thai never uses, doubled marks and marks with no consonant, after repairing characters
+  with one certain meaning (Thai private-use marks, Wingdings boxes, `ํ`+`า` → `ำ`, `37.5 ํc` → `37.5°c`).
+- **Paragraphs:** a carriage return in the text layer marks a paragraph end; without any, indents and short lines do.
+- **Figures:** `common.figure_order()` numbers images top to bottom, left to right. The prompt tells the model where each
+  one is, because the exam app matches `[FIGURE n]` to `pageNNNN_fign` by number.
+- **Flags:** every label contains `ตรวจ`, which the exam app treats as "needs review".
+- **Known limits:** text-route pages have no second version unless `--vision-all` is used. Text inside pictures is only
+  in the `[FIGURE]` description and isn't compared. `--batch` is Anthropic only.
+- **Measured:** with errors planted in 9 vision pages, 108/108 changed numbers, 108/108 reversed words, 108/108 invented
+  lines, 105/108 deleted lines (the 3 misses were a repeated table header) and 106/108 single wrong Thai marks were flagged.
+
 ## 5. Page numbering: `pdf_index` vs `printed_page`
 
 Two different numbers, both needed, frequently conflated.
@@ -434,7 +467,7 @@ visible answer and needs testing (`compare.py --effort low`) before relying on i
 
 ## 10. Testing notes
 
-There's a `unittest` suite in `tests/` (`test_fixes.py`, `test_models_and_tiers.py`, `test_app.py`, `test_gemini_batch.py`, `test_openai_batch.py`; 60 tests). Run it from the tool's folder root:
+There's a `unittest` suite in `tests/` (`test_fixes.py`, `test_models_and_tiers.py`, `test_app.py`, `test_gemini_batch.py`, `test_openai_batch.py`, `test_mixed.py`; 81 tests). Run it from the tool's folder root:
 
 ```bash
 python3 -m unittest discover -s tests

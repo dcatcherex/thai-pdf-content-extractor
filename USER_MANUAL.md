@@ -71,6 +71,8 @@ Where to get keys:
 | `compare.py` | Runs the same pages through multiple providers side by side | Before choosing a provider |
 | `extractor.py` | Extracts pages one at a time, live | Testing, small jobs, splitting cost across providers |
 | `batch_extractor.py` | Submits all pages as one async job at **50% off** | Large documents where you can wait |
+| `mixed_extractor.py` | Uses the PDF's own text where it is clean, vision for the rest | PDFs whose text you can select and copy correctly |
+| `check_import.py` | Checks an export with the exam app's import rules | Before importing |
 | `check_keys.py` | Shows/tests which API key each provider uses | Setup, or when you get an "API key" error |
 
 ### Which models are used
@@ -263,6 +265,31 @@ python batch_extractor.py doc.pdf --out ./test --pages 0-1 --no-wait
 ```
 
 Confirm it prints `Submitted 1 batch(es)` and creates `test/batch.json`.
+
+---
+
+### Mixed mode — when the PDF's own text is good
+
+```bash
+# 1. Free: shows which pages need vision, why, and the cost
+python mixed_extractor.py book.pdf --out ./out_book --page-offset 4 --title "..."
+# 2. Paid: the same command with --run (add --batch for half price, slower)
+python mixed_extractor.py book.pdf --out ./out_book --page-offset 4 --title "..." --run
+# 3. Check it against the exam app's import rules
+python check_import.py book.pdf ./out_book
+```
+
+Then read `out_book/review.md`: it lists every page to check by eye and why. The same notes are in `document.json`,
+so the exam app marks those pages for review. Paid answers are kept in `out_book/vision/`. Don't delete that folder:
+a rerun reuses it instead of paying again.
+
+| Flag | Meaning |
+|------|---------|
+| `--run` | Make the paid calls. Without it nothing is sent. |
+| `--batch`, `--no-wait` | Half price through Anthropic's batch service; rerun the same command to collect |
+| `--vision-all` | Also read clean text pages with vision, to double-check them |
+| `--pages`, `--printed` | Only these pages |
+| `--provider`, `--model`, `--effort`, `--dpi`, `--workers` | As in `extractor.py` (`--workers` default 4) |
 
 ---
 

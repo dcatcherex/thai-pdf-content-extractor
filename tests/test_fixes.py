@@ -81,9 +81,11 @@ class SyncExtractorRetryTests(unittest.TestCase):
         self.pdf_path = self.out_dir / "doc.pdf"
         make_pdf(self.pdf_path, n_pages=2)
         self.doc = fitz.open(self.pdf_path)
+        self.addCleanup(self.doc.close)   # Windows can't delete open files
         self.fig_dir = self.out_dir / "figures"
         self.fig_dir.mkdir()
         self.con = extractor.init_db(self.out_dir / "state.db", len(self.doc), "hash")
+        self.addCleanup(self.con.close)
         self._sleep_patch = mock.patch.object(extractor.time, "sleep", lambda s: None)
         self._sleep_patch.start()
         self.addCleanup(self._sleep_patch.stop)
@@ -181,8 +183,8 @@ class RenderImageFallbackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             pdf_path = Path(td) / "doc.pdf"
             make_pdf(pdf_path, n_pages=1, noise_page=0)
-            doc = fitz.open(pdf_path)
-            with mock.patch.object(common, "MAX_IMAGE_B64_BYTES", 500):
+            with fitz.open(pdf_path) as doc, \
+                    mock.patch.object(common, "MAX_IMAGE_B64_BYTES", 500):
                 b64 = common.render_page_b64(doc, 0, dpi=150)
             self.assertEqual(providers.media_type_of(b64), "image/jpeg")
 
@@ -190,18 +192,18 @@ class RenderImageFallbackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             pdf_path = Path(td) / "doc.pdf"
             make_pdf(pdf_path, n_pages=1)
-            doc = fitz.open(pdf_path)
-            b64 = common.render_page_b64(doc, 0, dpi=72)
+            with fitz.open(pdf_path) as doc:
+                b64 = common.render_page_b64(doc, 0, dpi=72)
             self.assertEqual(providers.media_type_of(b64), "image/png")
 
     def test_render_page_png_b64_is_alias(self):
         with tempfile.TemporaryDirectory() as td:
             pdf_path = Path(td) / "doc.pdf"
             make_pdf(pdf_path, n_pages=1)
-            doc = fitz.open(pdf_path)
-            self.assertEqual(
-                common.render_page_png_b64(doc, 0, 72),
-                common.render_page_b64(doc, 0, 72))
+            with fitz.open(pdf_path) as doc:
+                self.assertEqual(
+                    common.render_page_png_b64(doc, 0, 72),
+                    common.render_page_b64(doc, 0, 72))
 
 
 class FakeBatch:
@@ -265,6 +267,7 @@ class BatchExtractorTests(unittest.TestCase):
         self.pdf_path = self.out_dir / "doc.pdf"
         make_pdf(self.pdf_path, n_pages=6)
         self.doc = fitz.open(self.pdf_path)
+        self.addCleanup(self.doc.close)   # Windows can't delete open files
         self.fig_dir = self.out_dir / "figures"
         self.fig_dir.mkdir()
 

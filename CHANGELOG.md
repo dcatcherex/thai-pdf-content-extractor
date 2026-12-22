@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-22 (b): Model update
+Checked against the providers' pages on 2026-12-22.
+- Standard preset and Anthropic default: `claude-sonnet-5` → `claude-sonnet-5-6`. Best preset: `claude-opus-5-5` →
+  `claude-opus-5-6` (needs 30-day data retention). OpenAI default: `gpt-6-sol` → `gpt-6.2-sol`. Same prices.
+- Prices added: the models above, `claude-haiku-5-5`, `gpt-6.1-terra`. Removed: `gemini-2.5-flash` (shut down 2026-12-01),
+  `gpt-4.1` and `gpt-4.1-mini` (shut down 2027-01-14).
+- `estimate_cost.py`: Haiku 5.5 uses the Claude 4.7+ image and tokenizer rules.
+
+## 2026-12-22: One file for model choices
+- **New `models.py`:** holds `DEFAULT_MODELS`, `PRICING` (both from `providers.py`) and `PRESETS` (from `jobs.py`).
+  No model or price changed.
+- **New `sync_manual.py`:** writes the model tables in USER_MANUAL §3 from `models.py`. A test fails if they differ.
+- USER_MANUAL: corrected the Gemini default and economy preset (`gemini-3.8-flash`) and the default THB rate (33.41).
+
 ## 2026-09-24 (j): OpenAI Batch API (50% off). All three providers now have a batch mode.
 Pre-change copy: `backup/ver12_before_openai_batch/`. Tests: 58, all passing (fake client; no real API call yet).
 - **New `openai_batch.py`:**

@@ -47,7 +47,9 @@ with the page image, fix or re-read those pages, and download a zip. The Thai in
 | `extractor.py` | Sync extraction; multi-provider; resumable |
 | `batch_extractor.py` | Async batch extraction at **50% cost** (Anthropic by default; `--provider gemini` or `--provider openai`) |
 | `common.py` | Shared prompt, assembly, metadata, `.env` |
-| `providers.py` | Vision backends + pricing table |
+| `models.py` | **Model choices and prices. Edit this to change models** |
+| `sync_manual.py` | Refresh the model tables in USER_MANUAL.md from `models.py` |
+| `providers.py` | Vision backends |
 | `check_keys.py` | Show / test which API key each provider uses |
 | `app.py` | Web app (Streamlit, Thai UI) |
 | `jobs.py` / `quality.py` / `offset_detect.py` | Web app back end: background jobs, automatic page checks, automatic page offset |

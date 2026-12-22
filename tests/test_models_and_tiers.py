@@ -212,5 +212,17 @@ class TestExtractorsPrinted(unittest.TestCase):
         self.assertEqual(state["submitted_pages"], [[10]])
 
 
+class ManualSyncTests(unittest.TestCase):
+    def test_manual_matches_models(self):
+        import sync_manual
+        text = sync_manual.MANUAL.read_text(encoding="utf-8")
+        self.assertEqual(text, sync_manual.synced(text), "run: python sync_manual.py")
+
+    def test_every_preset_model_has_a_price(self):
+        import models
+        for p in models.PRESETS.values():
+            self.assertIn(p["model"], models.PRICING[p["provider"]])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -36,8 +36,11 @@ common.py           Shared core. Prompt, .env loading (.env overrides system
                     ← Both extractors depend on this. Single source of truth
                       for output format.
 
+models.py           Model choices and prices: DEFAULT_MODELS (CLI), PRESETS (web
+                    app), PRICING. sync_manual.py copies them to USER_MANUAL.md.
+
 providers.py        Vision backends (anthropic/openai/gemini) behind one
-                    interface + the PRICING table.
+                    interface.
                     ← The ONLY provider-specific code in the system.
 
 extractor.py        Sync mode. Per-page loop, SQLite checkpointing, retry.
@@ -66,7 +69,7 @@ app.py              Streamlit web UI (Thai) for staff. UI only — no extraction
                     logic; calls jobs / offset_detect.
 jobs.py             Web-app back end: job folders (jobs/<id>/), background
                     threads for "run now", batch submit/check, review actions
-                    (save_edit, redo_page), cost in baht, output zip, PRESETS.
+                    (save_edit, redo_page), cost in baht, output zip.
 quality.py          Offline page checks → Thai review flags (empty-cell tables,
                     doubled Thai marks, short text, failed/truncated).
 offset_detect.py    Automatic --page-offset: model reads printed numbers on
@@ -104,7 +107,7 @@ def call_X(img_b64: str, prompt: str, max_tokens: int) -> str:
 
 Registered in `BACKENDS: dict[str, Callable]`, retrieved via `get_backend(provider)`.
 
-**To add a provider:** write one function matching that signature, add it to `BACKENDS`, add a default model to `DEFAULT_MODELS`, and add prices to `PRICING`. Nothing else in the system changes. This is the intended extension point.
+**To add a provider:** write one function matching that signature, add it to `BACKENDS`, then add a default model to `DEFAULT_MODELS` and prices to `PRICING` in `models.py`. Nothing else in the system changes. This is the intended extension point.
 
 **Backends must not retry internally.** Retry lives in the callers (`extractor.vision_with_retry`, `compare.run_one`) so policy is consistent and observable.
 
@@ -163,7 +166,7 @@ Both modes produce this dict and hand it to `common.assemble_from_pages()`. That
   "title": "...",           //  │ document-level metadata,
   "publisher": "...",       //  │ attached to EVERY chunk
   "extracted_at": "2026-07-12", // │ (for RAG provenance)
-  "model": "claude-sonnet-5"    // ─┘
+  "model": "claude-sonnet-5-6"  // ─┘
 }
 ```
 
@@ -405,7 +408,7 @@ Gemini defaults to its lowest thinking level (`providers.gemini_thinking_config`
 OpenAI keep their defaults unless `--effort` is passed, because Anthropic's effort also shapes the
 visible answer and needs testing (`compare.py --effort low`) before relying on it.
 
-`PRICING` in `providers.py` is a hardcoded snapshot. **It will go stale.** Verify against provider pricing pages before large runs.
+`PRICING` in `models.py` is a hardcoded snapshot. **It will go stale.** Verify against provider pricing pages before large runs.
 
 ---
 
@@ -431,7 +434,7 @@ visible answer and needs testing (`compare.py --effort low`) before relying on i
 
 ## 10. Testing notes
 
-There's a `unittest` suite in `tests/` (`test_fixes.py`, `test_models_and_tiers.py`, `test_app.py`, `test_gemini_batch.py`, `test_openai_batch.py`; 58 tests). Run it from the tool's folder root:
+There's a `unittest` suite in `tests/` (`test_fixes.py`, `test_models_and_tiers.py`, `test_app.py`, `test_gemini_batch.py`, `test_openai_batch.py`; 60 tests). Run it from the tool's folder root:
 
 ```bash
 python3 -m unittest discover -s tests

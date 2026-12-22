@@ -196,7 +196,7 @@ def main():
     ap.add_argument("--limit", type=int, default=0,
                     help="process at most N pending pages this run (0 = all)")
     ap.add_argument("--model", default="",
-                    help="model ID for this run (default: providers.DEFAULT_MODELS)")
+                    help="model ID for this run (default: see models.py)")
     ap.add_argument("--effort", default="", choices=["", "low", "medium", "high"],
                     help="Anthropic effort / OpenAI reasoning_effort / Gemini 3 "
                          "thinking_level. Default: provider default (Gemini: lowest).")

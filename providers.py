@@ -12,9 +12,8 @@ Install only what you use:
     openai      ->  pip install openai           (OPENAI_API_KEY)
     gemini      ->  pip install google-genai     (GEMINI_API_KEY)
 
-Default models and prices below were checked against the providers' pricing
-pages on 2026-09-24. Override per run with the EXTRACTOR_MODEL env var (or the
---model flag), or edit DEFAULT_MODELS. Re-verify before a large run.
+Default models and prices live in models.py. Override the model per run with
+the EXTRACTOR_MODEL env var or the --model flag.
 
 Optional run-wide knobs (set by the CLI flags in extractor.py / compare.py):
     EXTRACTOR_EFFORT        low|medium|high. Anthropic: output_config.effort.
@@ -28,18 +27,7 @@ Optional run-wide knobs (set by the CLI flags in extractor.py / compare.py):
 from __future__ import annotations
 import os
 
-DEFAULT_MODELS = {
-    # Anthropic: Sonnet 5 is cheaper per token than Sonnet 4.6 ($2/$10 vs
-    # $3/$15) and reads images at high resolution (up to 2576 px long edge vs
-    # 1568), which matters for small Thai vowel/tone marks.
-    "anthropic": "claude-sonnet-5",
-    # OpenAI: newest model at gpt-4.1's input price. UNVERIFIED on Thai tables
-    # — run compare.py before a full run.
-    "openai": "gpt-6-sol",
-    # Gemini: same price as 2.5-flash ($0.30/$2.50), newer generation, and a
-    # fixed ~1120 tokens per image. UNVERIFIED on Thai tables — run compare.py.
-    "gemini": "gemini-3.8-flash",
-}
+from models import DEFAULT_MODELS, PRICING  # edit models and prices in models.py
 
 
 def _model_for(provider: str, model: str | None = None) -> str:
@@ -48,33 +36,6 @@ def _model_for(provider: str, model: str | None = None) -> str:
     EXTRACTOR_MODEL env var (per run — the CLIs), then DEFAULT_MODELS."""
     return model or os.environ.get("EXTRACTOR_MODEL") or DEFAULT_MODELS[provider]
 
-
-# Standard per-MTok prices: (input, output), keyed by model ID. Used by
-# estimate_cost.py. Snapshot of the providers' pricing pages on 2026-09-24 —
-# they change, so verify before a large run.
-PRICING = {
-    "anthropic": {
-        "claude-opus-5-5":   (4.00, 20.00),
-        "claude-sonnet-5":   (2.00, 10.00),
-        "claude-sonnet-4-6": (3.00, 15.00),
-        "claude-haiku-4-5":  (1.00,  5.00),   # retirement: not before 2026-10-15
-    },
-    "openai": {
-        "gpt-6-sol":     (2.00, 10.00),
-        "gpt-6-luna":    (0.10,  0.50),
-        "gpt-5.6-terra": (2.00, 12.00),
-        "gpt-5.4-mini":  (0.75,  4.50),
-        "gpt-4.1":       (2.00,  8.00),
-        "gpt-4.1-mini":  (0.40,  1.60),
-    },
-    "gemini": {
-        "gemini-3.8-flash":      (0.75, 3.75),  # promo; $1.50/$7.50 from 2027-01-01
-        "gemini-3.5-flash-lite": (0.30, 2.50),
-        "gemini-3.1-flash-lite": (0.25, 1.50),
-        "gemini-2.5-flash":      (0.30, 2.50),
-        "gemini-2.5-flash-lite": (0.10, 0.40),
-    },
-}
 
 # Discount multiplier for the cheap asynchronous path of each provider:
 #   anthropic: Message Batches API (batch_extractor.py)       -> 50% off

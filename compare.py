@@ -53,8 +53,8 @@ page_label = common.page_label
 
 
 def split_entry(entry):
-    """'gemini' -> ('gemini', default model); 'gemini:gemini-2.5-flash' ->
-    ('gemini', 'gemini-2.5-flash'). Lets one report compare several models
+    """'gemini' -> ('gemini', default model); 'gemini:gemini-3.8-flash' ->
+    ('gemini', 'gemini-3.8-flash'). Lets one report compare several models
     of the same provider side by side."""
     prov, _, model = entry.partition(":")
     prov = prov.strip()
@@ -175,7 +175,7 @@ def main():
                          "Also labels the report with printed page numbers.")
     ap.add_argument("--providers", default="anthropic,openai,gemini",
                     help="comma list of provider or provider:model, e.g. "
-                         "'anthropic,gemini:gemini-2.5-flash,"
+                         "'anthropic,gemini:gemini-3.8-flash,"
                          "gemini:gemini-3.5-flash-lite' (default: all three "
                          "providers with their default models)")
     ap.add_argument("--effort", default="", choices=["", "low", "medium", "high"],

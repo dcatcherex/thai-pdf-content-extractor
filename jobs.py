@@ -21,23 +21,12 @@ from types import SimpleNamespace
 import fitz  # PyMuPDF
 
 import common, providers, extractor, quality, estimate_cost
+from models import PRESETS  # edit presets in models.py
 
 ROOT = Path(__file__).resolve().parent
 JOBS_DIR = ROOT / "jobs"
 SETTINGS_PATH = ROOT / "app_settings.json"
 
-# Quality presets shown to staff. Edit models here; verify with compare.py.
-PRESETS = {
-    "economy":  {"label": "ประหยัด (gemini-3.8-flash)",          "provider": "gemini",
-                 "model": "gemini-3.8-flash", "batch_ok": True,
-                 "desc": "ถูกที่สุด เหมาะกับเอกสารข้อความล้วน ตารางน้อย"},
-    "standard": {"label": "มาตรฐาน (แนะนำ) (sonnet-5)",  "provider": "anthropic",
-                 "model": "claude-sonnet-5", "batch_ok": True,
-                 "desc": "สมดุลระหว่างคุณภาพและราคา อ่านตารางภาษาไทยได้ดี"},
-    "best":     {"label": "ละเอียดสูงสุด (opus-5-5)",    "provider": "anthropic",
-                 "model": "claude-opus-5-5", "batch_ok": True,
-                 "desc": "แพงกว่า ใช้กับเอกสารตารางซับซ้อน หรือหน้าที่อ่านผิด"},
-}
 KEY_VARS = {"anthropic": ["ANTHROPIC_API_KEY"], "openai": ["OPENAI_API_KEY"],
             "gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"]}
 

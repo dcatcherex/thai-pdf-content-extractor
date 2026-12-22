@@ -313,7 +313,7 @@ def settings_page():
         st.success("บันทึกแล้ว")
     st.divider()
     st.caption("คีย์ API ตั้งค่าในไฟล์ .env บนเครื่องที่รันโปรแกรมนี้ ใช้ `python check_keys.py --ping` "
-               "เพื่อตรวจสอบ ระดับคุณภาพ/โมเดลแก้ได้ที่ PRESETS ใน jobs.py")
+               "เพื่อตรวจสอบ ระดับคุณภาพ/โมเดลแก้ได้ที่ PRESETS ใน models.py")
 
 
 if page == "งานใหม่":

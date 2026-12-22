@@ -4,7 +4,7 @@ model, before you commit to it.
 
 It renders a sample of pages, computes each model's image-token count from the
 page size (every provider counts image tokens differently), adds the prompt,
-and multiplies by the per-MTok prices in providers.PRICING. Output tokens can't
+and multiplies by the per-MTok prices in models.PRICING. Output tokens can't
 be measured without running, so they're an estimated range (Thai markdown is
 token-heavy).
 
@@ -39,7 +39,7 @@ import common
 from providers import PRICING, BATCH_MULTIPLIER
 
 CLAUDE_HIGH_RES = ("claude-sonnet-5", "claude-opus-5", "claude-opus-4-7",
-                   "claude-opus-4-8", "claude-fable", "claude-mythos")
+                   "claude-opus-4-8", "claude-haiku-5", "claude-fable", "claude-mythos")
 
 
 def _claude_tokens(w, h, max_edge, max_tokens):
@@ -124,7 +124,7 @@ def main():
         print()
 
     print("Notes: OpenAI image tokens are a rough proxy. Prices from "
-          "providers.PRICING (snapshot 2026-09-24) — verify before a large run.")
+          "models.PRICING (snapshot 2026-12-22) — verify before a large run.")
 
 
 if __name__ == "__main__":

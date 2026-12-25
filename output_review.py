@@ -7,19 +7,23 @@ or to say where a folder's PDF is, register it once on this computer:
 
     python output_review.py ./out_420 --pdf "C:/books/book.pdf"
 
-Read-only: nothing here changes an output folder. Paths are accepted only from
-the command line, because the web app has no login.
+save_page() and undo_page() keep a person's fixes in corrections.json (see
+corrections.py) and rebuild the output files. Paths are accepted only from the
+command line, because the web app has no login.
 """
 from __future__ import annotations
-import argparse, hashlib, json, sys
+import argparse, hashlib, json, sys, threading, time
 from functools import lru_cache
 from pathlib import Path
 
 import fitz  # PyMuPDF
-import quality
+import common, corrections, quality
 
 ROOT = Path(__file__).resolve().parent
 REGISTRY = ROOT / "review_folders.json"      # {output folder: PDF path or null}
+
+
+_LOCK = threading.Lock()                    # one save at a time
 
 
 class ReviewError(Exception):
@@ -129,11 +133,95 @@ def page_png(pdf: Path | bytes, pno: int, dpi: int = 130) -> bytes:
         return doc[pno].get_pixmap(dpi=dpi).tobytes("png")
 
 
+# ---------------- corrections ----------------
+
+def page_text(rec: dict) -> str:
+    """The part of a page that people edit (no picture-file comments)."""
+    return corrections.split_figures(rec["markdown"] or "")[0]
+
+
+def correction(out_dir: Path, pno: int) -> dict | None:
+    """The saved correction of a page, with the extractor's text in "original"."""
+    try:
+        return corrections.read(out_dir)["pages"].get(str(pno))
+    except ValueError as e:
+        raise ReviewError(f"ไฟล์ {corrections.NAME} เสียหาย กรุณาแจ้งผู้ดูแลระบบ") from e
+
+
+def _raw_pages(data: dict, saved: dict) -> dict[int, dict]:
+    """Every extracted page as the extractor wrote it."""
+    raw = {}
+    for p in data["pages"]:
+        if not p.get("extracted"):
+            continue
+        key = str(p["pdf_index"])
+        fix = saved["pages"].get(key) or saved["undone"].get(key)
+        rec = {k: v for k, v in p.items() if k != "corrected"}
+        if p.get("corrected") and fix:
+            rec.update(fix["original"])
+        raw[p["pdf_index"]] = rec
+    return raw
+
+
+def _change(out_dir: Path, pno: int, seen: str, edit) -> None:
+    """Run edit(saved, raw page) and rebuild, unless the page is no longer the
+    text the person was looking at (`seen`)."""
+    with _LOCK:
+        correction(out_dir, pno)                     # refuse a damaged file
+        data, saved = load(out_dir), corrections.read(out_dir)
+        page = next((p for p in data["pages"] if p["pdf_index"] == pno), None)
+        if page is None or not page.get("extracted"):
+            raise ReviewError("หน้านี้ยังไม่ได้ถอดความ")
+        if page_text(page) != seen:
+            raise ReviewError("หน้านี้ถูกแก้ไขจากที่อื่นหลังจากคุณเปิด "
+                              "คัดลอกข้อความของคุณไว้ แล้วโหลดหน้าเว็บใหม่")
+        source = corrections.source_of(data["document"])
+        if not corrections.same_source(saved["source"], source):
+            old = out_dir / corrections.NAME          # another PDF's: set aside
+            old.replace(out_dir / f"corrections-{time.strftime('%Y%m%d-%H%M%S')}.json")
+            saved = corrections.read(out_dir)
+        raw = _raw_pages(data, saved)
+        edit(saved, raw[pno])
+        saved["source"] = source
+        try:
+            corrections.write(out_dir, saved)
+            common.assemble_from_pages(raw, out_dir, data["n_pages"], data["document"])
+        except OSError as e:
+            raise ReviewError("เขียนไฟล์ผลลัพธ์ไม่ได้ อาจมีโปรแกรมอื่นเปิดไฟล์อยู่ "
+                              "ปิดแล้วลองอีกครั้ง") from e
+
+
+def save_page(out_dir: Path, pno: int, text: str, seen: str, resolved: bool) -> None:
+    """Keep `text` as the page's correction. `resolved` clears its flags."""
+    text = text.replace("\r\n", "\n").strip()
+    if not text:
+        raise ReviewError("ข้อความว่าง ยังไม่ได้บันทึก")
+
+    def edit(saved, raw):
+        if text == page_text(raw).strip():
+            raise ReviewError("ข้อความตรงกับที่ระบบถอดได้ ยังไม่มีอะไรให้บันทึก")
+        saved["pages"][str(pno)] = corrections.entry(text, resolved, raw)
+        saved["undone"].pop(str(pno), None)
+    _change(out_dir, pno, seen, edit)
+
+
+def undo_page(out_dir: Path, pno: int, seen: str) -> None:
+    """Go back to the extractor's text. The correction stays under "undone"."""
+    def edit(saved, raw):
+        fix = saved["pages"].pop(str(pno), None)
+        if fix is None:
+            raise ReviewError("หน้านี้ไม่มีการแก้ไข")
+        saved["undone"][str(pno)] = fix
+    _change(out_dir, pno, seen, edit)
+
+
 # ---------------- command line ----------------
 
 def register(out_dir: Path, pdf: Path | None) -> None:
     out_dir = out_dir.resolve()
     data = load(out_dir)
+    if (out_dir.parent / "job.json").exists():
+        raise ReviewError("this is a web app job; review it in the menu งานทั้งหมด")
     if pdf:
         pdf = pdf.resolve()
         check_pdf(data, pdf.read_bytes())

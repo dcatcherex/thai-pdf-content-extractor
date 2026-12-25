@@ -9,7 +9,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import fitz  # noqa: E402
-import common, output_review as rv  # noqa: E402
+import common, corrections, output_review as rv  # noqa: E402
 
 GOOD = "# หัวข้อ\n\nคู่มือผู้ดำเนินการดูแลผู้สูงอายุ ข้อความปกติที่ยาวพอสมควร\n"
 
@@ -82,6 +82,80 @@ class OutputReview(unittest.TestCase):
         with self.assertRaises(rv.ReviewError):
             rv.load(out)
 
+    # ---- corrections ----
+
+    FIX = "ข้อความที่แก้ด้วยมือ ยาวพอที่จะไม่ถูกแจ้งเตือนว่าข้อความสั้นเกินไป"
+    TAIL = "\n\n<!-- figure_file: page0001_fig1.png -->"
+
+    def rerun(self, out, text=GOOD, only=None, **meta):
+        """What an extractor does at the end of a run."""
+        pages = {0: {"markdown": GOOD, "quality_flags": []},
+                 1: {"markdown": text.strip() + self.TAIL, "quality_flags": ["ตรวจ: x"]}}
+        common.assemble_from_pages({p: r for p, r in pages.items() if only in (None, p)},
+                                   out, 3, {**rv.load(out)["document"], **meta})
+        return rv.load(out)["pages"][1]
+
+    def test_correction_reaches_every_file_and_survives_rerun(self):
+        out = self.make_out()
+        self.rerun(out)
+        rv.save_page(out, 1, self.FIX, GOOD.strip(), resolved=True)
+        page = rv.load(out)["pages"][1]
+        self.assertEqual(page["markdown"], self.FIX + self.TAIL)
+        self.assertEqual(rv.flagged(rv.load(out)), {})
+        for name in ("document.md", "chunks.jsonl"):
+            self.assertIn(self.FIX, (out / name).read_text(encoding="utf-8"))
+        self.assertEqual(self.rerun(out), page)
+        self.rerun(out, only=0)                            # page left out of one run
+        self.assertEqual(self.rerun(out), page)
+
+    def test_new_reading_keeps_fix_but_flags_it(self):
+        out = self.make_out()
+        self.rerun(out)
+        rv.save_page(out, 1, self.FIX, GOOD.strip(), resolved=True)
+        page = self.rerun(out, text=GOOD + "ใหม่")
+        self.assertEqual(page["markdown"], self.FIX + self.TAIL)
+        self.assertEqual(page["quality_flags"], [corrections.STALE, "ตรวจ: x"])
+        self.assertIn(corrections.STALE, self.rerun(out, text=GOOD + "ใหม่")["quality_flags"])
+        rv.undo_page(out, 1, self.FIX)
+        self.assertEqual(rv.load(out)["pages"][1]["markdown"], GOOD + "ใหม่" + self.TAIL)
+
+    def test_other_pdf_never_gets_the_fix(self):
+        out = self.make_out()
+        rv.save_page(out, 1, self.FIX, GOOD, resolved=False)
+        page = self.rerun(out, source_sha256="other", source_file="other.pdf")
+        self.assertEqual(page["markdown"], GOOD.strip() + self.TAIL)
+        rv.save_page(out, 0, self.FIX, GOOD, resolved=False)
+        self.assertEqual(list(corrections.read(out)["pages"]), ["0"])
+        self.assertEqual(len(list(out.glob("corrections-*.json"))), 1)   # old ones kept
+
+    def test_refused_saves_change_nothing(self):
+        out = self.make_out()
+        rv.save_page(out, 1, self.FIX, GOOD, resolved=False)
+        before = {f: f.read_bytes() for f in out.iterdir() if f.is_file()}
+        for pno, text, seen in ((1, "ฉบับอื่น", GOOD), (1, "  ", self.FIX),
+                                (0, GOOD, GOOD), (2, "x", "")):
+            with self.assertRaises(rv.ReviewError):
+                rv.save_page(out, pno, text, seen, False)
+        self.assertEqual(before, {f: f.read_bytes() for f in out.iterdir() if f.is_file()})
+
+    def test_damaged_corrections_stop_the_rebuild(self):
+        out = self.make_out()
+        (out / corrections.NAME).write_text("{", encoding="utf-8")
+        with self.assertRaises(rv.ReviewError):
+            rv.save_page(out, 1, self.FIX, GOOD, False)
+        with self.assertRaises(ValueError):
+            self.rerun(out)
+
+    def test_failed_rebuild_can_be_retried(self):
+        out = self.make_out()
+        with mock.patch.object(common, "assemble_from_pages", side_effect=PermissionError):
+            with self.assertRaises(rv.ReviewError):
+                rv.save_page(out, 1, self.FIX, GOOD, False)
+        rv.save_page(out, 1, self.FIX, GOOD, False)
+        self.assertEqual(rv.load(out)["pages"][1]["markdown"], self.FIX)
+        rv.undo_page(out, 1, self.FIX)
+        self.assertEqual(rv.load(out)["pages"][1]["markdown"], GOOD)
+
     def test_screen(self):
         from streamlit.testing.v1 import AppTest
         out = self.make_out()
@@ -99,11 +173,18 @@ class OutputReview(unittest.TestCase):
         at = open_app()
         self.assertTrue(any("ตรวจตัวเลข" in w.value for w in at.warning))
         self.assertTrue(any("คู่มือผู้ดำเนินการ" in m.value for m in at.markdown))
+        at.text_area[0].set_value("ข้อความที่แก้แล้ว ยาวพอที่จะไม่ถูกแจ้งเตือนว่าหน้าสั้นเกินไป")
+        [b for b in at.button if b.label == "บันทึกการแก้ไข"][0].click().run()
+        self.assertEqual([e.value for e in at.exception], [])
+        self.assertIn("ข้อความที่แก้แล้ว", rv.load(out)["pages"][1]["markdown"])
+        [b for b in at.button if b.label == "ยืนยันคืนค่า"][0].click().run()
+        self.assertEqual([e.value for e in at.exception], [])
+        self.assertEqual(at.text_area[0].value, GOOD)
         at.toggle[0].set_value(False).run()                      # every page
         at.selectbox(key=f"out-page-{out}").set_value(2).run()   # not extracted
         self.assertEqual([e.value for e in at.exception], [])
         self.assertTrue(any("ยังไม่ได้ถอดความ" in i.value for i in at.info))
-        self.assertEqual(before, {f: f.read_bytes() for f in out.iterdir() if f.is_file()})
+        self.assertEqual(before, {f: f.read_bytes() for f in before})   # undo restores all
 
 
 if __name__ == "__main__":

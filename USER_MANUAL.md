@@ -499,7 +499,7 @@ streamlit run app.py                   # or double-click start_app.bat
 
 ### Compare a finished output with its PDF (menu "ตรวจผลลัพธ์")
 
-Shows the original page beside the extracted text, flagged pages first. It is read-only and free. It lists every
+Shows the original page beside the extracted text, flagged pages first. It is free. It lists every
 folder next to `app.py` that has a `document.json`, including output from the command-line scripts.
 
 If the folder or its PDF is stored elsewhere, register it once on the computer that runs the app:
@@ -509,6 +509,10 @@ python output_review.py ./out_420 --pdf "C:/books/book.pdf"
 ```
 
 If the PDF isn't found, the screen asks for it. A PDF that doesn't match the output is refused.
+
+Fixes made in the "แก้ไข" tab are kept in `corrections.json` in the output folder, and the output files are rebuilt at
+once. Running the extraction again keeps them. If the new run reads a corrected page differently, your text stays and
+the page is flagged. **Don't delete `corrections.json`:** it is the only copy of the fixes.
 
 ### Admin settings (menu "ตั้งค่า")
 

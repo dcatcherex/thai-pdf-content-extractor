@@ -9,6 +9,7 @@ import json, os
 from pathlib import Path
 
 import fitz  # PyMuPDF
+import corrections
 
 
 def load_env():
@@ -233,8 +234,12 @@ def assemble_from_pages(pages: dict, out_dir: Path, n_pages: int, doc_meta=None)
     Pages with no record still get a `*[page N: not extracted]*` placeholder
     in document.md and an entry in document.json (with "extracted": false and
     "markdown": null), but are EXCLUDED from chunks.jsonl — a placeholder is
-    not real content and shouldn't be embedded/retrieved as if it were."""
+    not real content and shouldn't be embedded/retrieved as if it were.
+
+    Pages corrected by a person (corrections.json in out_dir) keep their
+    corrected text, whatever `pages` says."""
     doc_meta = doc_meta or {}
+    pages = corrections.apply(Path(out_dir), pages, doc_meta)
     offset = doc_meta.get("page_offset")
     title = doc_meta.get("title")
     src = doc_meta.get("source_file")
@@ -275,19 +280,17 @@ def assemble_from_pages(pages: dict, out_dir: Path, n_pages: int, doc_meta=None)
                  "n_figures": n_figs, "extracted": extracted}
         # optional per-page extras (set by mixed_extractor.py)
         for key in ("quality_flags", "extractor", "model",
-                    "transcription_provenance"):
+                    "transcription_provenance", "corrected"):
             if (rec or {}).get(key) is not None:
                 entry[key] = rec[key]
         structured.append(entry)
 
-    (out_dir / "document.md").write_text("".join(md_parts), encoding="utf-8")
-    with (out_dir / "chunks.jsonl").open("w", encoding="utf-8") as f:
-        for c in chunks:
-            f.write(json.dumps(c, ensure_ascii=False) + "\n")
-    (out_dir / "document.json").write_text(
-        json.dumps({"document": doc_meta, "n_pages": n_pages,
-                    "pages": structured}, ensure_ascii=False, indent=2),
-        encoding="utf-8")
+    corrections.write_atomic(out_dir / "document.md", "".join(md_parts))
+    corrections.write_atomic(out_dir / "chunks.jsonl", "".join(
+        json.dumps(c, ensure_ascii=False) + "\n" for c in chunks))
+    corrections.write_atomic(out_dir / "document.json", json.dumps(
+        {"document": doc_meta, "n_pages": n_pages, "pages": structured},
+        ensure_ascii=False, indent=2))
     print(f"Wrote document.md, chunks.jsonl, document.json to {out_dir}")
     if not_extracted:
         print(f"{not_extracted} pages not extracted — excluded from chunks.jsonl")

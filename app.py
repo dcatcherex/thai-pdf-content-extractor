@@ -297,7 +297,7 @@ def review(job):
             st.caption("หน้านี้แก้ไขด้วยมือแล้ว")
 
 
-# ---------------- finished output folders (read-only) ----------------
+# ---------------- finished output folders ----------------
 
 def outputs_page():
     st.header("ตรวจผลลัพธ์เทียบกับต้นฉบับ")
@@ -334,7 +334,8 @@ def outputs_page():
         name = f"ลำดับ {pno + 1}" if printed is None else f"หน้า {printed} (ลำดับ {pno + 1})"
         if not pages[pno].get("extracted"):
             return name + " · ยังไม่ได้ถอดความ"
-        return name + (f" ⚠️ {len(flags[pno])} จุด" if pno in flags else "")
+        return (name + (" ✏️ แก้แล้ว" if pages[pno].get("corrected") else "")
+                + (f" ⚠️ {len(flags[pno])} จุด" if pno in flags else ""))
 
     pno = st.selectbox("เลือกหน้า", sorted(flags) if only_flagged and flags else sorted(pages),
                        format_func=label, key=f"out-page-{out}")
@@ -348,13 +349,59 @@ def outputs_page():
             return
         for f in flags.get(pno, []):
             st.warning(re.sub(r"([\\`*_~$\[\]<>#:])", r"\\\1", f))     # show as plain text
-        formatted, raw = st.tabs(["แบบจัดรูป", "ข้อความดิบ"])
+        formatted, editor, raw = st.tabs(["แบบจัดรูป", "แก้ไข", "ข้อความที่ระบบถอดได้"])
         with formatted, st.container(border=True):
             text = re.sub(r"<!--.*?-->", "", rec["markdown"], flags=re.S)
             st.markdown(text.replace("<br>", " ↵ "))     # raw HTML stays off
             for fig in output_review.figures(out, pno):
                 st.image(str(fig), caption=fig.name, width=260)
-        raw.code(rec["markdown"], language=None, wrap_lines=True)
+        try:
+            fix = output_review.correction(out, pno)
+        except output_review.ReviewError as e:
+            st.error(str(e))
+            return
+        with editor:
+            edit_page(out, pno, rec, fix, has_flags=pno in flags)
+        raw.code(fix["original"]["markdown"] if fix and rec.get("corrected")
+                 else rec["markdown"], language=None, wrap_lines=True)
+
+
+def edit_page(out, pno, rec, fix, has_flags):
+    """Edit one page. `seen` is the text the person started from, so a save
+    can't overwrite a change made elsewhere in the meantime."""
+    ss = st.session_state
+    version = ss.setdefault(f"out-ver-{out}-{pno}", 0)
+    key = f"{out}-{pno}-{version}"
+    if f"out-text-{key}" not in ss:
+        ss[f"out-seen-{key}"] = ss[f"out-text-{key}"] = output_review.page_text(rec)
+    text = st.text_area("ข้อความของหน้านี้", height=520, key=f"out-text-{key}")
+    if text != ss[f"out-seen-{key}"]:
+        st.caption("มีการแก้ไขที่ยังไม่ได้บันทึก กรุณาบันทึกก่อนเปลี่ยนหน้า")
+    resolved = st.checkbox("ตรวจครบทุกจุดที่แจ้งเตือนแล้ว (นำหน้านี้ออกจากรายการที่ควรตรวจ)",
+                           value=bool(fix and fix["resolved"] and not fix["stale"]),
+                           key=f"out-ok-{key}") if has_flags or fix else False
+
+    def run(action, done):
+        try:
+            action()
+        except output_review.ReviewError as e:
+            st.error(str(e))
+            return
+        ss[f"out-ver-{out}-{pno}"] = version + 1         # fresh editor
+        st.toast(done)
+        st.rerun()
+
+    c1, c2 = st.columns(2)
+    if c1.button("บันทึกการแก้ไข", type="primary", key=f"out-save-{key}"):
+        run(lambda: output_review.save_page(out, pno, text, ss[f"out-seen-{key}"], resolved),
+            "บันทึกแล้ว และอัปเดตไฟล์ผลลัพธ์")
+    if fix and rec.get("corrected"):
+        with c2.popover("คืนค่าข้อความเดิม"):
+            st.write("เลิกใช้ข้อความที่แก้ และกลับไปใช้ข้อความที่ระบบถอดได้")
+            if st.button("ยืนยันคืนค่า", key=f"out-undo-{key}"):
+                run(lambda: output_review.undo_page(out, pno, ss[f"out-seen-{key}"]),
+                    "คืนค่าข้อความเดิมแล้ว")
+        st.caption(f"แก้ไขล่าสุด {fix['saved_at']}")
 
 
 def uploaded_source(out, data):

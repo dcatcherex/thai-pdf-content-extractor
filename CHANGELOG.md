@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-25 (b): Corrections that survive a rerun
+- **The "ตรวจผลลัพธ์" screen can now edit a page.** Fixes go to `corrections.json` in the output folder, next to the
+  extractor's own text, and `document.md`, `chunks.jsonl` and `document.json` are rebuilt at once.
+- **New `corrections.py`:** `assemble_from_pages` puts the fixes back on every rebuild, in every mode. If a rerun reads a
+  corrected page differently, the fix stays and the page is flagged. Fixes made for another PDF are never applied.
+- Corrected pages carry `"corrected": true` in `document.json`. Output files are now replaced whole, never half-written.
+- `review.md` still describes the extractor's own text.
+
 ## 2026-12-25: Compare any output folder with its PDF
 - **New web app menu "ตรวจผลลัพธ์"** and `output_review.py`: opens a finished output folder, mixed mode included, with the
   original page beside the text. Read-only.

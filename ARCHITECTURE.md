@@ -76,6 +76,9 @@ app.py              Streamlit web UI (Thai) for staff. UI only — no extraction
 jobs.py             Web-app back end: job folders (jobs/<id>/), background
                     threads for "run now", batch submit/check, review actions
                     (save_edit, redo_page), cost in baht, output zip.
+output_review.py    Finished output folder + source PDF for the read-only compare
+                    screen. Finds and verifies the PDF. Paths come only from
+                    its command line, never from the web app (no login).
 quality.py          Offline page checks → Thai review flags (empty-cell tables,
                     doubled Thai marks, short text, failed/truncated).
 offset_detect.py    Automatic --page-offset: model reads printed numbers on

@@ -27,3 +27,4 @@ backup/
 # Web app data (uploaded PDFs, results, local settings)
 jobs/
 app_settings.json
+review_folders.json

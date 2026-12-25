@@ -7,12 +7,15 @@ Then open the address it prints (http://localhost:8501).
 API keys come from .env on the machine running this app; staff never see them.
 """
 from __future__ import annotations
+import re
+
 import fitz  # PyMuPDF
 import streamlit as st
 
 import common
 import jobs
 import offset_detect
+import output_review
 
 common.load_env()
 st.set_page_config(page_title="แปลง PDF ภาษาไทย", layout="wide")
@@ -37,7 +40,7 @@ if "goto" in st.session_state:          # set by buttons; must happen before the
 with st.sidebar:
     st.title("แปลง PDF ภาษาไทย")
     st.caption("แปลงเอกสาร PDF ภาษาไทย (รวมตารางและภาพ) เป็นข้อความพร้อมใช้งานกับ AI")
-    page = st.radio("เมนู", ["งานใหม่", "งานทั้งหมด", "ตั้งค่า"],
+    page = st.radio("เมนู", ["งานใหม่", "งานทั้งหมด", "ตรวจผลลัพธ์", "ตั้งค่า"],
                     key="nav", label_visibility="collapsed")
     st.divider()
     for prov, label in (("anthropic", "Claude"), ("gemini", "Gemini"),
@@ -294,6 +297,82 @@ def review(job):
             st.caption("หน้านี้แก้ไขด้วยมือแล้ว")
 
 
+# ---------------- finished output folders (read-only) ----------------
+
+def outputs_page():
+    st.header("ตรวจผลลัพธ์เทียบกับต้นฉบับ")
+    outs = output_review.list_outputs()
+    if not outs:
+        st.info("ยังไม่มีโฟลเดอร์ผลลัพธ์")
+        return
+    out = st.selectbox("เลือกโฟลเดอร์ผลลัพธ์", outs, format_func=lambda d: d.name,
+                       help="โฟลเดอร์ที่อยู่ที่อื่น ผู้ดูแลระบบเพิ่มได้ด้วยคำสั่ง "
+                            "python output_review.py")
+    try:
+        data = output_review.load(out)
+    except output_review.ReviewError as e:
+        st.error(str(e))
+        return
+    meta = data["document"]
+    pages = {p["pdf_index"]: p for p in data["pages"]}
+    n_done = sum(bool(p.get("extracted")) for p in pages.values())
+    st.caption(f"{meta.get('title') or meta.get('source_file') or out.name} · "
+               f"ถอดความแล้ว {n_done} จาก {len(pages)} หน้า · {meta.get('model') or ''}")
+
+    pdf = output_review.find_pdf(out, data) or uploaded_source(out, data)
+    if pdf is None:
+        return
+    if not meta.get("source_sha256"):
+        st.caption("ผลลัพธ์นี้ไม่มีข้อมูลยืนยันไฟล์ต้นฉบับ ตรวจได้เพียงว่าจำนวนหน้าตรงกัน")
+
+    flags = output_review.flagged(data)
+    only_flagged = st.toggle(f"แสดงเฉพาะหน้าที่ควรตรวจ ({len(flags)} หน้า)",
+                             value=bool(flags), disabled=not flags, key=f"out-only-{out}")
+
+    def label(pno):
+        printed = pages[pno].get("printed_page")
+        name = f"ลำดับ {pno + 1}" if printed is None else f"หน้า {printed} (ลำดับ {pno + 1})"
+        if not pages[pno].get("extracted"):
+            return name + " · ยังไม่ได้ถอดความ"
+        return name + (f" ⚠️ {len(flags[pno])} จุด" if pno in flags else "")
+
+    pno = st.selectbox("เลือกหน้า", sorted(flags) if only_flagged and flags else sorted(pages),
+                       format_func=label, key=f"out-page-{out}")
+    rec = pages[pno]
+    left, right = st.columns(2)
+    left.image(output_review.page_png(pdf, pno), caption=f"ต้นฉบับ {label(pno)}",
+               width="stretch")
+    with right:
+        if not rec.get("extracted"):
+            st.info("หน้านี้ยังไม่ได้ถอดความ")
+            return
+        for f in flags.get(pno, []):
+            st.warning(re.sub(r"([\\`*_~$\[\]<>#:])", r"\\\1", f))     # show as plain text
+        formatted, raw = st.tabs(["แบบจัดรูป", "ข้อความดิบ"])
+        with formatted, st.container(border=True):
+            text = re.sub(r"<!--.*?-->", "", rec["markdown"], flags=re.S)
+            st.markdown(text.replace("<br>", " ↵ "))     # raw HTML stays off
+            for fig in output_review.figures(out, pno):
+                st.image(str(fig), caption=fig.name, width=260)
+        raw.code(rec["markdown"], language=None, wrap_lines=True)
+
+
+def uploaded_source(out, data):
+    """Ask for the PDF when it isn't on this computer. Kept for this session only."""
+    st.warning("ไม่พบไฟล์ PDF ต้นฉบับบนเครื่องนี้ กรุณาเลือกไฟล์ที่ใช้ถอดความ")
+    up = st.file_uploader(f"ไฟล์ PDF: {data['document'].get('source_file') or ''}",
+                          type="pdf", key=f"out-pdf-{out}")
+    if up is None:
+        return None
+    pdf = up.getvalue()
+    try:
+        output_review.check_pdf(data, pdf)
+    except output_review.ReviewError as e:
+        st.error(str(e))
+        return None
+    return pdf
+
+
 # ---------------- settings ----------------
 
 def settings_page():
@@ -320,5 +399,7 @@ if page == "งานใหม่":
     new_job_page()
 elif page == "งานทั้งหมด":
     jobs_page()
+elif page == "ตรวจผลลัพธ์":
+    outputs_page()
 else:
     settings_page()

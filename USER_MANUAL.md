@@ -497,6 +497,19 @@ streamlit run app.py                   # or double-click start_app.bat
 | Review | Automatic flags: tables with many empty cells, doubled Thai vowel/tone marks, pages not finished, and very short text. The page image is shown next to the text. Staff can edit and save, or re-read one page with a stronger preset. |
 | Download | A zip of `document.md`, `chunks.jsonl`, `document.json` and `figures/` |
 
+### Compare a finished output with its PDF (menu "ตรวจผลลัพธ์")
+
+Shows the original page beside the extracted text, flagged pages first. It is read-only and free. It lists every
+folder next to `app.py` that has a `document.json`, including output from the command-line scripts.
+
+If the folder or its PDF is stored elsewhere, register it once on the computer that runs the app:
+
+```bash
+python output_review.py ./out_420 --pdf "C:/books/book.pdf"
+```
+
+If the PDF isn't found, the screen asks for it. A PDF that doesn't match the output is refused.
+
 ### Admin settings (menu "ตั้งค่า")
 
 These are saved to `app_settings.json`:

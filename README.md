@@ -47,6 +47,7 @@ with the page image, fix or re-read those pages, and download a zip. The Thai in
 | `extractor.py` | Sync extraction; multi-provider; resumable |
 | `batch_extractor.py` | Async batch extraction at **50% cost** (Anthropic by default; `--provider gemini` or `--provider openai`) |
 | `mixed_extractor.py` | **PDF text where it is clean, vision only where needed.** Compares the two and flags differences |
+| `output_review.py` | Register an output folder (and its PDF) for the web app's compare screen |
 | `check_import.py` | Check an export with the exam app's own import rules |
 | `common.py` | Shared prompt, assembly, metadata, `.env` |
 | `models.py` | **Model choices and prices. Edit this to change models** |

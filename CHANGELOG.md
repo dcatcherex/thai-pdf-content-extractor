@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-25: Compare any output folder with its PDF
+- **New web app menu "ตรวจผลลัพธ์"** and `output_review.py`: opens a finished output folder, mixed mode included, with the
+  original page beside the text. Read-only.
+- The PDF must match the output's saved fingerprint, or its page count for outputs without one.
+- `python output_review.py <folder> --pdf <file>` registers a folder or PDF kept elsewhere.
+
 ## 2026-12-22 (c): Mixed mode
 - **New `mixed_extractor.py`:** PDF text for clean pages, vision for pages with tables, pictures, columns, formulas or
   damaged text. Free unless `--run` is given. Differences between the two versions become review flags.

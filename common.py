@@ -280,7 +280,7 @@ def assemble_from_pages(pages: dict, out_dir: Path, n_pages: int, doc_meta=None)
                  "n_figures": n_figs, "extracted": extracted}
         # optional per-page extras (set by mixed_extractor.py)
         for key in ("quality_flags", "extractor", "model",
-                    "transcription_provenance", "corrected"):
+                    "transcription_provenance", "corrected", "checked"):
             if (rec or {}).get(key) is not None:
                 entry[key] = rec[key]
         structured.append(entry)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-25 (c): Faster checking
+- **"ตรวจแล้ว ถูกต้อง" button** marks a page as read against the PDF, clears its flags and moves on. The mark is kept in
+  `corrections.json` and shown as `"checked": true` in `document.json`. It lapses if a rerun reads the page differently.
+- **Previous, next and next-flagged buttons**, and a progress bar of checked pages.
+- **PDF-against-AI differences are shown as a table** with the differing letters coloured, and highlighted on the page image
+  and in the text where they can be found (new `finding_view.py`).
+- Unsaved typing is kept as a draft when you change page, until the browser tab is closed or reloaded.
+- Tests: 99.
+
 ## 2026-12-25 (b): Corrections that survive a rerun
 - **The "ตรวจผลลัพธ์" screen can now edit a page.** Fixes go to `corrections.json` in the output folder, next to the
   extractor's own text, and `document.md`, `chunks.jsonl` and `document.json` are rebuilt at once.

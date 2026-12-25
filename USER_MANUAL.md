@@ -512,7 +512,14 @@ If the PDF isn't found, the screen asks for it. A PDF that doesn't match the out
 
 Fixes made in the "แก้ไข" tab are kept in `corrections.json` in the output folder, and the output files are rebuilt at
 once. Running the extraction again keeps them. If the new run reads a corrected page differently, your text stays and
-the page is flagged. **Don't delete `corrections.json`:** it is the only copy of the fixes.
+the page is flagged. **Don't delete `corrections.json`:** it is the only copy of the fixes and marks. Output folders are not in git, so back
+it up.
+
+- **"ตรวจแล้ว ถูกต้อง"** marks the page as read against the PDF, clears its flags and opens the next page. If a later run
+  reads the page differently, the mark is dropped.
+- **Differences between the PDF's text and the AI's reading** are listed in a table and highlighted in yellow on the page
+  image and in the text. Some can't be located, and are then only in the table. Either side can be wrong: trust the page image.
+- The exam app doesn't see changes made here until the output is imported again (check it first with `check_import.py`).
 
 ### Admin settings (menu "ตั้งค่า")
 

@@ -9,7 +9,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import fitz  # noqa: E402
-import common, corrections, output_review as rv  # noqa: E402
+import common, corrections, finding_view, output_review as rv  # noqa: E402
+from page_compare import Finding  # noqa: E402
 
 GOOD = "# หัวข้อ\n\nคู่มือผู้ดำเนินการดูแลผู้สูงอายุ ข้อความปกติที่ยาวพอสมควร\n"
 
@@ -156,6 +157,91 @@ class OutputReview(unittest.TestCase):
         rv.undo_page(out, 1, self.FIX)
         self.assertEqual(rv.load(out)["pages"][1]["markdown"], GOOD)
 
+    # ---- checked pages ----
+
+    def test_check_clears_flags_until_the_text_changes(self):
+        out = self.make_out()
+        self.rerun(out)
+        before = (out / "document.json").read_bytes()
+        rv.check_page(out, 1, GOOD.strip())
+        page = rv.load(out)["pages"][1]
+        self.assertTrue(page["checked"])
+        self.assertEqual(rv.flagged(rv.load(out)), {})
+        self.assertEqual(self.rerun(out), page)                   # same text: still checked
+        again = self.rerun(out, text=GOOD + "ใหม่")
+        self.assertNotIn("checked", again)
+        self.assertEqual(again["quality_flags"], ["ตรวจ: x"])
+        self.rerun(out)
+        rv.uncheck_page(out, 1, GOOD.strip())
+        self.assertEqual((out / "document.json").read_bytes(), before)
+
+    def test_check_and_corrections_together(self):
+        out = self.make_out()
+        self.rerun(out)
+        rv.check_page(out, 1, GOOD.strip())
+        rv.save_page(out, 1, self.FIX, GOOD.strip(), resolved=False)   # edit ends the check
+        page = rv.load(out)["pages"][1]
+        self.assertNotIn("checked", page)
+        self.assertEqual(page["quality_flags"], ["ตรวจ: x"])
+        rv.check_page(out, 1, self.FIX)
+        self.assertTrue(rv.load(out)["pages"][1]["checked"])
+        rv.uncheck_page(out, 1, self.FIX)
+        self.assertEqual(rv.load(out)["pages"][1], page)
+        rv.undo_page(out, 1, self.FIX)
+        self.assertNotIn("checked", rv.load(out)["pages"][1])
+
+    # ---- differences ----
+
+    def test_labels_parse_back(self):
+        for f in (Finding("number", "", "256"), Finding("order", "1 30", "30 1"),
+                  Finding("word", "ไม่", ""), Finding("missing", "ก ข", ""),
+                  Finding("extra", "", "C. x"), Finding("text", "กา", "กี")):
+            self.assertEqual(Finding.parse(f.label()), f)
+        self.assertIsNone(Finding.parse("ตรวจ: ตารางมีช่องว่างมาก"))
+
+    def test_places_are_found_despite_spacing(self):
+        with fitz.open() as doc:
+            page = doc.new_page()
+            page.insert_text((72, 72), "Dose 5 mg, not 150 mg")
+            page.insert_text((72, 200), "take it be-fore meals")
+            near = lambda f: [round(r.y1 / 100) for r in finding_view.page_rects(page, [f])]
+            self.assertEqual(near(Finding("text", "itbeforemeals", "x")), [2])
+            self.assertEqual(near(Finding("number", "5 mg", "")), [1])       # not in 150
+            self.assertEqual(near(Finding("number", "", "150 mg")), [1])     # AI side
+            self.assertEqual(near(Finding("text", "absent", "gone")), [])
+
+    def test_highlight_never_breaks_markdown(self):
+        mark = lambda md, v: finding_view.mark_text(md, [Finding("text", "", v)])
+        self.assertEqual(mark("ผู้ สูงอายุ ดี", "ูงอาย"), "ผู้ :orange-background[สูงอายุ] ดี")
+        for md, v in (("| ก | ข |", "ก|ข"), ("**กข**ค", "ขค"), ("$x^25$", "25")):
+            self.assertEqual(mark(md, v), md)
+        left, right = finding_view.side_by_side(Finding("text", "ีวีธี", "ีวิธี"))
+        self.assertEqual((left, right), (":red-background[วี]ธี", ":red-background[วิ]ธี"))
+
+    def test_screen_navigation_and_check(self):
+        from streamlit.testing.v1 import AppTest
+        out = self.make_out()
+        rv.register(out, self.pdf)
+        at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60)
+        at.session_state["goto"] = "ตรวจผลลัพธ์"
+        at.run()
+        page = lambda: at.selectbox(key=f"out-page-{out}").value
+        button = lambda text: [b for b in at.button if text in b.label][0]
+        at.toggle[0].set_value(False).run()
+        self.assertEqual(page(), 1)
+        button("ก่อนหน้า").click().run()
+        self.assertEqual(page(), 0)
+        at.text_area[0].set_value("ร่างที่ยังไม่บันทึก").run()
+        self.assertTrue(button("ตรวจแล้ว ถูกต้อง").disabled)
+        button("หน้าที่ควรตรวจถัดไป").click().run()
+        self.assertEqual(page(), 1)
+        button("ก่อนหน้า").click().run()
+        self.assertEqual(at.text_area[0].value, "ร่างที่ยังไม่บันทึก")      # draft kept
+        button("หน้าที่ควรตรวจถัดไป").click().run()
+        button("ตรวจแล้ว ถูกต้อง").click().run()
+        self.assertEqual([e.value for e in at.exception], [])
+        self.assertTrue(rv.load(out)["pages"][1]["checked"])
+
     def test_screen(self):
         from streamlit.testing.v1 import AppTest
         out = self.make_out()
@@ -171,7 +257,7 @@ class OutputReview(unittest.TestCase):
         rv.register(out, self.pdf)
         before = {f: f.read_bytes() for f in out.iterdir() if f.is_file()}
         at = open_app()
-        self.assertTrue(any("ตรวจตัวเลข" in w.value for w in at.warning))
+        self.assertTrue(any("| ตัวเลข | :red-background[5]" in m.value for m in at.markdown))
         self.assertTrue(any("คู่มือผู้ดำเนินการ" in m.value for m in at.markdown))
         at.text_area[0].set_value("ข้อความที่แก้แล้ว ยาวพอที่จะไม่ถูกแจ้งเตือนว่าหน้าสั้นเกินไป")
         [b for b in at.button if b.label == "บันทึกการแก้ไข"][0].click().run()

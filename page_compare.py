@@ -49,6 +49,20 @@ class Finding:
             "text": f"ตรวจคำที่ต่างกัน: PDF = {p} | AI = {v}",
         }[self.kind]
 
+    @classmethod
+    def parse(cls, label: str) -> "Finding | None":
+        """The finding behind a label(), or None for any other flag."""
+        for kind, name in (("number", "ตรวจตัวเลข"), ("order", "ตรวจลำดับตัวเลข"),
+                           ("word", "ตรวจคำสำคัญ"), ("text", "ตรวจคำที่ต่างกัน")):
+            if m := re.fullmatch(re.escape(name) + r": PDF = (.*) \| AI = (.*)", label):
+                return cls(kind, *("" if v == "(ไม่มี)" else v for v in m.groups()))
+        for kind, name in (("missing", "ตรวจข้อความที่ AI อาจตกหล่น: "),
+                           ("extra", "ตรวจข้อความที่ไม่มีใน PDF: ")):
+            if label.startswith(name):
+                value = label[len(name):]
+                return cls(kind, value, "") if kind == "missing" else cls(kind, "", value)
+        return None
+
 
 def _cut(s, n=70):
     s = re.sub(r"\s+", " ", s).strip()

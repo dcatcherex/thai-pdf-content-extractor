@@ -7,7 +7,7 @@ or to say where a folder's PDF is, register it once on this computer:
 
     python output_review.py ./out_420 --pdf "C:/books/book.pdf"
 
-save_page() and undo_page() keep a person's fixes in corrections.json (see
+save_page(), undo_page(), check_page() and uncheck_page() keep a person's work in corrections.json (see
 corrections.py) and rebuild the output files. Paths are accepted only from the
 command line, because the web app has no login.
 """
@@ -17,7 +17,8 @@ from functools import lru_cache
 from pathlib import Path
 
 import fitz  # PyMuPDF
-import common, corrections, quality
+import common, corrections, finding_view, quality
+from page_compare import Finding
 
 ROOT = Path(__file__).resolve().parent
 REGISTRY = ROOT / "review_folders.json"      # {output folder: PDF path or null}
@@ -127,9 +128,17 @@ def _matches(pdf: Path, mtime: int, size: int, sha: str | None, n_pages: int) ->
         return False
 
 
-def page_png(pdf: Path | bytes, pno: int, dpi: int = 130) -> bytes:
+def findings(flags: list[str]) -> list[Finding]:
+    """The PDF-against-AI differences among a page's flags."""
+    return [f for f in map(Finding.parse, flags) if f]
+
+
+def page_png(pdf: Path | bytes, pno: int, dpi: int = 130, marks=()) -> bytes:
+    """The page image, with the places of `marks` (findings) highlighted."""
     with (fitz.open(stream=pdf, filetype="pdf") if isinstance(pdf, bytes)
           else fitz.open(pdf)) as doc:
+        if marks:
+            finding_view.draw(doc[pno], finding_view.page_rects(doc[pno], marks))
         return doc[pno].get_pixmap(dpi=dpi).tobytes("png")
 
 
@@ -156,9 +165,11 @@ def _raw_pages(data: dict, saved: dict) -> dict[int, dict]:
             continue
         key = str(p["pdf_index"])
         fix = saved["pages"].get(key) or saved["undone"].get(key)
-        rec = {k: v for k, v in p.items() if k != "corrected"}
+        rec = {k: v for k, v in p.items() if k not in ("corrected", "checked")}
         if p.get("corrected") and fix:
             rec.update(fix["original"])
+        elif p.get("checked") and key in saved["checked"]:
+            rec.update(saved["checked"][key]["original"])
         raw[p["pdf_index"]] = rec
     return raw
 
@@ -202,6 +213,8 @@ def save_page(out_dir: Path, pno: int, text: str, seen: str, resolved: bool) -> 
             raise ReviewError("ข้อความตรงกับที่ระบบถอดได้ ยังไม่มีอะไรให้บันทึก")
         saved["pages"][str(pno)] = corrections.entry(text, resolved, raw)
         saved["undone"].pop(str(pno), None)
+        if str(pno) in saved["checked"]:
+            saved["checked"][str(pno)]["active"] = False
     _change(out_dir, pno, seen, edit)
 
 
@@ -212,6 +225,27 @@ def undo_page(out_dir: Path, pno: int, seen: str) -> None:
         if fix is None:
             raise ReviewError("หน้านี้ไม่มีการแก้ไข")
         saved["undone"][str(pno)] = fix
+    _change(out_dir, pno, seen, edit)
+
+
+def check_page(out_dir: Path, pno: int, seen: str) -> None:
+    """A person read this page against the PDF and it is right as it stands."""
+    def edit(saved, raw):
+        fix = saved["pages"].get(str(pno))
+        if fix:
+            fix["resolved"], fix["stale"] = True, False
+        else:
+            saved["checked"][str(pno)] = corrections.check(raw)
+    _change(out_dir, pno, seen, edit)
+
+
+def uncheck_page(out_dir: Path, pno: int, seen: str) -> None:
+    def edit(saved, raw):
+        fix = saved["pages"].get(str(pno))
+        if fix:
+            fix["resolved"] = False
+        elif str(pno) in saved["checked"]:
+            saved["checked"][str(pno)]["active"] = False
     _change(out_dir, pno, seen, edit)
 
 

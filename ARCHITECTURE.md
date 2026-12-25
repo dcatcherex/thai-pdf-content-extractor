@@ -76,12 +76,15 @@ app.py              Streamlit web UI (Thai) for staff. UI only — no extraction
 jobs.py             Web-app back end: job folders (jobs/<id>/), background
                     threads for "run now", batch submit/check, review actions
                     (save_edit, redo_page), cost in baht, output zip.
-corrections.py      Hand-made fixes (<out>/corrections.json). apply() runs inside
+corrections.py      Hand-made fixes and "checked" marks (<out>/corrections.json). apply() runs inside
                     assemble_from_pages, so reruns keep them. Stores the
                     extractor's text too, for undo and change detection.
 output_review.py    Finished output folder + source PDF for the compare and edit
-                    screen. Finds and verifies the PDF; save_page / undo_page. Paths come only from
+                    screen. Finds and verifies the PDF; save_page / undo_page /
+                    check_page / uncheck_page. Paths come only from
                     its command line, never from the web app (no login).
+finding_view.py     Finds a flag's snippet on the page image and in the text,
+                    ignoring spacing, and highlights it. Display only.
 quality.py          Offline page checks → Thai review flags (empty-cell tables,
                     doubled Thai marks, short text, failed/truncated).
 offset_detect.py    Automatic --page-offset: model reads printed numbers on
@@ -89,6 +92,19 @@ offset_detect.py    Automatic --page-offset: model reads printed numbers on
 ```
 
 **Dependency direction:** `extractor` / `batch_extractor` / `compare` / `estimate_cost` → `common` + `providers`. The web app adds one layer on top: `app` → `jobs` / `offset_detect` → `extractor` (reuses `vision_with_retry`, `record_result`, `assemble`), `batch_extractor`, `quality`, `estimate_cost`. The CLIs never import the web modules.
+
+**Reviewing an output folder:** `corrections.json` has four parts, all keyed by `pdf_index`:
+
+| Key | Holds |
+|---|---|
+| `source` | File name and SHA-256 of the PDF. Entries are never applied to another PDF. |
+| `pages` | The person's text, `resolved` (flags dealt with), `stale` (a rerun read the page differently) and `original` (the extractor's version) |
+| `undone` | Corrections taken back, kept in case they are wanted again |
+| `checked` | Pages confirmed without a change, with the `original` they were confirmed against |
+
+`document.json` is always the result of extractor text + `corrections.json`. `output_review._change` gets the extractor's
+text back from `original`, edits the file, then calls `assemble_from_pages` again. The exam app ignores the extra
+`corrected` and `checked` keys and keeps its own confirmation step.
 
 **Per-call model:** backends take an optional `model=` keyword (`providers._model_for(provider,
 model)`: explicit > `EXTRACTOR_MODEL` env > default). The web app needs it because several jobs with
@@ -507,6 +523,9 @@ client (plain objects, no `anthropic` import required). It covers:
   batch mode; restart → `stopped`; offset detection (majority vote, Thai digits, low-confidence);
   batch job submit → check with out-of-order and truncated results; Streamlit `AppTest` renders the
   review screen and saving an edit clears the flag.
+- **Compare screen (`test_output_review.py`):** wrong PDF refused; fixes and checks survive a rerun, are flagged or lapse
+  when the reading changes, never reach another PDF's output, and undo byte for byte; stale saves refused; damaged
+  `corrections.json` stops the rebuild; flag labels parse back; highlights ignore spacing and never break Markdown.
 - **Gemini batch (`test_gemini_batch.py`, fake google-genai client):**
   - JSONL line shape (inline image, thinking level).
   - Result parsing: out of order, error lines, missing lines, `MAX_TOKENS`, blank output, thought parts dropped.

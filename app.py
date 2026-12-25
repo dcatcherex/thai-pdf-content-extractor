@@ -13,6 +13,7 @@ import fitz  # PyMuPDF
 import streamlit as st
 
 import common
+import finding_view
 import jobs
 import offset_detect
 import output_review
@@ -326,6 +327,9 @@ def outputs_page():
         st.caption("ผลลัพธ์นี้ไม่มีข้อมูลยืนยันไฟล์ต้นฉบับ ตรวจได้เพียงว่าจำนวนหน้าตรงกัน")
 
     flags = output_review.flagged(data)
+    n_checked = sum(bool(p.get("checked")) for p in pages.values())
+    st.progress(n_checked / max(1, n_done),
+                text=f"ตรวจแล้ว {n_checked} จาก {n_done} หน้า · ควรตรวจอีก {len(flags)} หน้า")
     only_flagged = st.toggle(f"แสดงเฉพาะหน้าที่ควรตรวจ ({len(flags)} หน้า)",
                              value=bool(flags), disabled=not flags, key=f"out-only-{out}")
 
@@ -334,73 +338,165 @@ def outputs_page():
         name = f"ลำดับ {pno + 1}" if printed is None else f"หน้า {printed} (ลำดับ {pno + 1})"
         if not pages[pno].get("extracted"):
             return name + " · ยังไม่ได้ถอดความ"
-        return (name + (" ✏️ แก้แล้ว" if pages[pno].get("corrected") else "")
+        return (name + (" ✅" if pages[pno].get("checked") else "")
+                + (" ✏️ แก้แล้ว" if pages[pno].get("corrected") else "")
                 + (f" ⚠️ {len(flags[pno])} จุด" if pno in flags else ""))
 
-    pno = st.selectbox("เลือกหน้า", sorted(flags) if only_flagged and flags else sorted(pages),
-                       format_func=label, key=f"out-page-{out}")
+    pno = pick_page(out, sorted(flags) if only_flagged and flags else sorted(pages),
+                    sorted(flags), label)
     rec = pages[pno]
+    marks = output_review.findings(flags.get(pno, []))
     left, right = st.columns(2)
-    left.image(output_review.page_png(pdf, pno), caption=f"ต้นฉบับ {label(pno)}",
+    left.image(output_review.page_png(pdf, pno, marks=marks), caption=f"ต้นฉบับ {label(pno)}",
                width="stretch")
     with right:
         if not rec.get("extracted"):
             st.info("หน้านี้ยังไม่ได้ถอดความ")
             return
-        for f in flags.get(pno, []):
-            st.warning(re.sub(r"([\\`*_~$\[\]<>#:])", r"\\\1", f))     # show as plain text
-        formatted, editor, raw = st.tabs(["แบบจัดรูป", "แก้ไข", "ข้อความที่ระบบถอดได้"])
-        with formatted, st.container(border=True):
-            text = re.sub(r"<!--.*?-->", "", rec["markdown"], flags=re.S)
-            st.markdown(text.replace("<br>", " ↵ "))     # raw HTML stays off
-            for fig in output_review.figures(out, pno):
-                st.image(str(fig), caption=fig.name, width=260)
         try:
             fix = output_review.correction(out, pno)
         except output_review.ReviewError as e:
             st.error(str(e))
             return
+        show_flags(flags.get(pno, []), marks)
+        check_button(out, pno, rec, sorted(pages), sorted(flags))
+        formatted, editor, raw = st.tabs(["แบบจัดรูป", "แก้ไข", "ข้อความที่ระบบถอดได้"])
+        with formatted, st.container(border=True):
+            text = finding_view.mark_text(rec["markdown"], marks)
+            text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+            st.markdown(text.replace("<br>", " ↵ "))     # raw HTML stays off
+            for fig in output_review.figures(out, pno):
+                st.image(str(fig), caption=fig.name, width=260)
         with editor:
-            edit_page(out, pno, rec, fix, has_flags=pno in flags)
+            edit_page(out, pno, rec, fix)
         raw.code(fix["original"]["markdown"] if fix and rec.get("corrected")
                  else rec["markdown"], language=None, wrap_lines=True)
 
 
-def edit_page(out, pno, rec, fix, has_flags):
+def pick_page(out, choices, flagged, label):
+    """Page list with previous / next / next-flagged buttons."""
+    ss, key = st.session_state, f"out-page-{out}"
+    if f"out-goto-{out}" in ss:                    # set after a page is checked
+        ss[key] = ss.pop(f"out-goto-{out}")
+    now = ss.get(key, choices[0])
+    if now not in choices:                         # it left the list: take the next one
+        now = next((p for p in choices if p > now), choices[0])
+    ss[key] = now
+
+    def go(target):
+        ss[key] = target
+    at = choices.index(now)
+    prev = choices[at - 1] if at else None
+    nxt = choices[at + 1] if at + 1 < len(choices) else None
+    warn = next_flagged(now, flagged)
+    pno = st.selectbox("เลือกหน้า", choices, format_func=label, key=key)
+    b1, b2, b3, _ = st.columns([1, 1, 2, 3])
+    b1.button("◀ ก่อนหน้า", on_click=go, args=(prev,), disabled=prev is None,
+              key=f"out-prev-{out}", width="stretch")
+    b2.button("ถัดไป ▶", on_click=go, args=(nxt,), disabled=nxt is None,
+              key=f"out-next-{out}", width="stretch")
+    b3.button("⚠️ หน้าที่ควรตรวจถัดไป", on_click=go, args=(warn,), disabled=warn is None,
+              key=f"out-warn-{out}", width="stretch")
+    return pno
+
+
+def next_flagged(pno, flagged):
+    """The next flagged page, starting again from the front. None if no other."""
+    others = [p for p in flagged if p != pno]
+    return next((p for p in others if p > pno), others[0] if others else None)
+
+
+def show_flags(flags, marks):
+    """PDF-against-AI differences as a table, anything else as a warning."""
+    names = {"number": "ตัวเลข", "order": "ลำดับตัวเลข", "word": "คำสำคัญ",
+             "text": "คำที่ต่างกัน", "missing": "AI อาจตกหล่น", "extra": "ไม่มีใน PDF"}
+    if marks:
+        rows = ["| จุดที่ต่างกัน | ข้อความในไฟล์ PDF | AI อ่านได้ |", "|---|---|---|"]
+        for f in marks:
+            rows.append("| {} | {} | {} |".format(names[f.kind],
+                                                  *finding_view.side_by_side(f)))
+        st.markdown("\n".join(rows))
+        st.caption("ทั้งสองฝั่งผิดได้ ให้ยึดภาพหน้าจริง · แถบสีเหลืองในภาพและข้อความคือตำแหน่งที่หาพบ")
+    for f in flags:
+        if output_review.Finding.parse(f) is None:
+            st.warning(finding_view.escape(f))
+
+
+def check_button(out, pno, rec, pages, flagged):
+    """Mark the page as read against the PDF, then move on."""
+    ss = st.session_state
+    seen = output_review.page_text(rec)
+    if rec.get("checked"):
+        c1, c2 = st.columns([2, 1])
+        c1.success("ตรวจเทียบกับต้นฉบับแล้ว")
+        action, clicked = output_review.uncheck_page, c2.button(
+            "ยกเลิกเครื่องหมาย", key=f"out-uncheck-{out}-{pno}")
+    else:
+        draft = f"out-draft-{out}-{pno}" in ss
+        action, clicked = output_review.check_page, st.button(
+            "✅ ตรวจแล้ว ถูกต้อง ไปหน้าถัดไป", key=f"out-check-{out}-{pno}", disabled=draft,
+            help="บันทึกข้อความที่แก้ค้างไว้ก่อน" if draft else None)
+    if not clicked:
+        return
+    try:
+        action(out, pno, seen)
+    except output_review.ReviewError as e:
+        st.error(str(e))
+        return
+    if action is output_review.check_page:
+        target = (next_flagged(pno, flagged) if pno in flagged
+                  else next((p for p in pages if p > pno), None))
+        if target is not None:
+            ss[f"out-goto-{out}"] = target
+    st.rerun()
+
+
+def edit_page(out, pno, rec, fix):
     """Edit one page. `seen` is the text the person started from, so a save
-    can't overwrite a change made elsewhere in the meantime."""
+    can't overwrite a change made elsewhere in the meantime. Unsaved typing is
+    kept as a draft while the browser tab stays open."""
     ss = st.session_state
     version = ss.setdefault(f"out-ver-{out}-{pno}", 0)
-    key = f"{out}-{pno}-{version}"
-    if f"out-text-{key}" not in ss:
-        ss[f"out-seen-{key}"] = ss[f"out-text-{key}"] = output_review.page_text(rec)
-    text = st.text_area("ข้อความของหน้านี้", height=520, key=f"out-text-{key}")
-    if text != ss[f"out-seen-{key}"]:
-        st.caption("มีการแก้ไขที่ยังไม่ได้บันทึก กรุณาบันทึกก่อนเปลี่ยนหน้า")
-    resolved = st.checkbox("ตรวจครบทุกจุดที่แจ้งเตือนแล้ว (นำหน้านี้ออกจากรายการที่ควรตรวจ)",
-                           value=bool(fix and fix["resolved"] and not fix["stale"]),
-                           key=f"out-ok-{key}") if has_flags or fix else False
+    key, draft = f"{out}-{pno}-{version}", f"out-draft-{out}-{pno}"
+    box, seen = f"out-text-{key}", f"out-seen-{key}"
+    if box not in ss:
+        if draft not in ss:
+            ss[seen] = output_review.page_text(rec)
+        ss[box] = ss.get(draft, ss[seen])
 
-    def run(action, done):
+    def keep_draft():
+        if ss[box] != ss[seen]:
+            ss[draft] = ss[box]
+        else:
+            ss.pop(draft, None)
+    text = st.text_area("ข้อความของหน้านี้", height=520, key=box, on_change=keep_draft)
+    if draft in ss:
+        st.caption("⚠️ มีการแก้ไขที่ยังไม่ได้บันทึก")
+    resolved = st.checkbox("ตรวจครบทั้งหน้าแล้ว (นำหน้านี้ออกจากรายการที่ควรตรวจ)",
+                           value=bool(fix and fix["resolved"] and not fix["stale"]),
+                           key=f"out-ok-{key}")
+
+    def finish(action, done):
         try:
             action()
         except output_review.ReviewError as e:
             st.error(str(e))
             return
         ss[f"out-ver-{out}-{pno}"] = version + 1         # fresh editor
+        ss.pop(draft, None)
         st.toast(done)
         st.rerun()
 
     c1, c2 = st.columns(2)
     if c1.button("บันทึกการแก้ไข", type="primary", key=f"out-save-{key}"):
-        run(lambda: output_review.save_page(out, pno, text, ss[f"out-seen-{key}"], resolved),
-            "บันทึกแล้ว และอัปเดตไฟล์ผลลัพธ์")
+        finish(lambda: output_review.save_page(out, pno, text, ss[seen], resolved),
+               "บันทึกแล้ว และอัปเดตไฟล์ผลลัพธ์")
     if fix and rec.get("corrected"):
         with c2.popover("คืนค่าข้อความเดิม"):
             st.write("เลิกใช้ข้อความที่แก้ และกลับไปใช้ข้อความที่ระบบถอดได้")
             if st.button("ยืนยันคืนค่า", key=f"out-undo-{key}"):
-                run(lambda: output_review.undo_page(out, pno, ss[f"out-seen-{key}"]),
-                    "คืนค่าข้อความเดิมแล้ว")
+                finish(lambda: output_review.undo_page(out, pno, ss[seen]),
+                       "คืนค่าข้อความเดิมแล้ว")
         st.caption(f"แก้ไขล่าสุด {fix['saved_at']}")
 
 
